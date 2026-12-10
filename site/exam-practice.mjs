@@ -1,10 +1,17 @@
 import { blankExam, examChoices, examExplanationGroup, examFirst, examPositionCount, examQuestionCount, examSectionsFor, gradeExam, validExamContent, writtenLimit } from './exams.mjs';
 import { examAudioPlayer, mountExamAudio } from './exam-audio.mjs';
+import { listeningGroups } from './exam-audio-data.mjs';
 import { showExamExplanation } from './exam-explanation.mjs';
 
 const writingPosition = examQuestionCount + 1;
 const resultLabel = { correct: '答对', wrong: '答错', skipped: '未作答', answered: '已作答' };
 const wordCount = text => text.trim().split(/\s+/u).filter(Boolean).length;
+
+function questionGroup(number) {
+  if (number <= 25) return listeningGroups.find(group => number <= group.last);
+  if (number >= 36 && number <= examQuestionCount) return examExplanationGroup(number);
+  return { first: number, last: number };
+}
 
 export function mountExamPractice(root, paper, state, { html, icon, persist, confirm, showDialog }, topic) {
   const available = examSectionsFor(paper);
@@ -20,6 +27,7 @@ export function mountExamPractice(root, paper, state, { html, icon, persist, con
   let position = run.position ?? first;
   let content;
   let materialKey;
+  let displayedPosition;
   let optionClickTimer;
   let pendingOption;
   const lifecycle = new AbortController();
@@ -54,8 +62,8 @@ export function mountExamPractice(root, paper, state, { html, icon, persist, con
         <div class="exam-practice-current">
           <section class="exam-practice-question" aria-labelledby="exam-practice-question-title"></section>
           <footer class="exam-practice-footer">
-            <button class="button" type="button" data-exam-practice-action="previous">${icon('chevron-left')} 上一题</button>
-            <button class="button" type="button" data-exam-practice-action="next">下一题 ${icon('chevron-right')}</button>
+            <button class="button" type="button" data-exam-practice-action="previous">${icon('chevron-left')} <span>上一题</span></button>
+            <button class="button" type="button" data-exam-practice-action="next"><span>下一题</span> ${icon('chevron-right')}</button>
             <button class="button primary" type="button" data-exam-practice-action="submit">${icon('check')} ${submitLabel}</button>
             <button class="button" type="button" data-exam-practice-action="restart" hidden>${icon('rotate-ccw')} ${restartLabel}</button>
           </footer>
@@ -177,17 +185,17 @@ export function mountExamPractice(root, paper, state, { html, icon, persist, con
     }
   }
 
-  function renderChoices(options, compact) {
-    const selected = run.answers[position];
-    const letters = examChoices(position, paper);
-    return `<fieldset class="exam-practice-choices${compact ? ' exam-practice-choices--compact' : ''}" aria-labelledby="exam-practice-question-title">
+  function renderChoices(number, options, compact) {
+    const selected = run.answers[number];
+    const letters = examChoices(number, paper);
+    return `<fieldset class="exam-practice-choices${compact ? ' exam-practice-choices--compact' : ''}" aria-labelledby="exam-practice-item-${number}">
       ${options.map((text, index) => {
         const letter = letters[index];
-        const result = run.submitted && (letter === correctChoice(position) ? 'correct' : letter === selected ? 'wrong' : '');
-        const textId = `exam-choice-${position}-${letter}`;
+        const result = run.submitted && (letter === correctChoice(number) ? 'correct' : letter === selected ? 'wrong' : '');
+        const textId = `exam-choice-${number}-${letter}`;
         return `<div class="exam-practice-option"${result ? ` data-result="${result}"` : ''}>
           <label class="exam-practice-pick">
-            <input type="radio" name="exam-practice-answer" value="${letter}" ${selected === letter ? 'checked' : ''}
+            <input type="radio" name="exam-practice-answer-${number}" value="${letter}" ${selected === letter ? 'checked' : ''}
               ${run.submitted ? 'disabled' : ''} ${text ? `aria-labelledby="${textId}"` : `aria-label="段落 ${letter}"`}>
             <span class="exam-practice-letter">${letter}</span>
           </label>
@@ -222,56 +230,93 @@ ${html(run[field])}</textarea>
     return `<button type="button" class="button exam-explanation-button" data-exam-practice-action="explanation">${icon('file-search')} 解析</button>`;
   }
 
-  function renderObjective() {
+  function renderObjective(number, grouped) {
     let options;
     let prompt;
-    if (position <= 25) {
-      options = content.listening[position - 1];
-    } else if (position <= 35) {
+    if (number <= 25) {
+      options = content.listening[number - 1];
+    } else if (number <= 35) {
       options = content.cloze.options;
-    } else if (position <= 45) {
+    } else if (number <= 45) {
       options = content.matching.paragraphs.map(() => '');
-      prompt = content.matching.prompts[position - 36];
+      prompt = content.matching.prompts[number - 36];
     } else {
-      const offset = position - 46;
+      const offset = number - 46;
       ({ prompt, options } = content.reading[Math.floor(offset / 5)].questions[offset % 5]);
     }
-    const result = questionResult(position);
-    const selected = run.answers[position];
-    const oldChoice = !run.submitted && selected && !examChoices(position, paper).includes(selected);
-    question.innerHTML = `<div class="exam-practice-question-head">
-      <h2 class="exam-practice-heading" id="exam-practice-question-title" tabindex="-1">第 ${position} 题</h2>
-      <div class="exam-practice-question-actions">${explanationButton()}
+    const result = questionResult(number);
+    const selected = run.answers[number];
+    const oldChoice = !run.submitted && selected && !examChoices(number, paper).includes(selected);
+    const heading = grouped ? 'h3' : 'h2';
+    return `<div class="exam-practice-question-head">
+      <${heading} class="exam-practice-heading" id="exam-practice-item-${number}" tabindex="-1">第 ${number} 题</${heading}>
+      <div class="exam-practice-question-actions">${grouped ? '' : explanationButton()}
         <button class="square exam-practice-clear" type="button" data-exam-practice-action="clear"
-          aria-label="清除作答" title="清除作答" ${run.submitted || !run.answers[position] ? 'hidden' : ''}>${icon('x')}</button>
+          aria-label="清除第 ${number} 题作答" title="清除作答" ${run.submitted || !selected ? 'hidden' : ''}>${icon('x')}</button>
       </div>
     </div>
     ${prompt ? `<p class="exam-practice-prompt" lang="en" data-lookup-text>${html(prompt)}</p>` : ''}
     ${run.submitted ? `<div class="exam-practice-review">
       <span class="result-tag ${result}">${resultLabel[result]}</span>
       <span>你的作答 <strong>${selected ?? '无'}</strong></span>
-      <span>正确答案 <strong>${correctChoice(position)}</strong></span>
+      <span>正确答案 <strong>${correctChoice(number)}</strong></span>
     </div>` : ''}
     ${oldChoice ? `<p class="muted exam-practice-invalid">旧记录选择了 ${html(selected)}，原卷没有这个选项。</p>` : ''}
-    ${renderChoices(options, position >= 26 && position <= 45)}`;
+    ${renderChoices(number, options, number >= 26 && number <= 45)}`;
   }
 
-  function renderPosition() {
+  const questionItem = number => question.querySelector(`[data-exam-question="${number}"]`);
+
+  function renderQuestions(group) {
+    const grouped = group.first !== group.last;
+    const items = Array.from({ length: group.last - group.first + 1 }, (_, index) => {
+      const number = group.first + index;
+      return `<div class="exam-practice-item" data-exam-question="${number}">${renderObjective(number, grouped)}</div>`;
+    }).join('');
+    if (grouped) {
+      question.setAttribute('aria-labelledby', 'exam-practice-question-title');
+      question.innerHTML = `<div class="exam-practice-question-head">
+        <h2 class="exam-practice-group-title" id="exam-practice-question-title">${group.title}
+          <small>${group.first}–${group.last} 题</small></h2>
+        ${explanationButton()}
+      </div>
+      <div class="exam-practice-questions" tabindex="0" role="region" aria-label="第 ${group.first} 至 ${group.last} 题答题区">${items}</div>`;
+    } else {
+      question.setAttribute('aria-labelledby', `exam-practice-item-${position}`);
+      question.innerHTML = items;
+    }
+  }
+
+  function updateCurrentNumber() {
+    for (const button of numbers) {
+      if (Number(button.dataset.examPracticeGo) === position) button.setAttribute('aria-current', 'step');
+      else button.removeAttribute('aria-current');
+    }
+  }
+
+  function renderPosition(force = false) {
     const section = currentSection();
     for (const button of sectionButtons) {
       if (Number(button.dataset.examPracticeGo) === section.first) button.setAttribute('aria-current', 'true');
       else button.removeAttribute('aria-current');
     }
-    for (const button of numbers) {
-      if (Number(button.dataset.examPracticeGo) === position) button.setAttribute('aria-current', 'step');
-      else button.removeAttribute('aria-current');
-    }
+    updateCurrentNumber();
     listeningAudio?.setVisible(section.first === 1);
     updateMaterial();
-    if (position <= examQuestionCount) renderObjective();
-    else renderWritten(section);
-    previous.disabled = position === first;
-    next.disabled = position === last;
+    const group = questionGroup(position);
+    if (force || displayedPosition !== group.first) {
+      displayedPosition = group.first;
+      if (position <= examQuestionCount) renderQuestions(group);
+      else {
+        question.setAttribute('aria-labelledby', 'exam-practice-question-title');
+        renderWritten(section);
+      }
+    }
+    const grouped = group.first !== group.last;
+    previous.querySelector('span').textContent = grouped ? '上一组' : '上一题';
+    next.querySelector('span').textContent = grouped ? '下一组' : '下一题';
+    previous.disabled = group.first === first;
+    next.disabled = group.last === last;
     previous.hidden = next.hidden = first === last;
     submit.hidden = run.submitted || !objectiveCount;
     restart.hidden = !run.submitted || !objectiveCount;
@@ -280,13 +325,20 @@ ${html(run[field])}</textarea>
   function refreshRun() {
     updateProgress();
     for (const button of numbers) updateNumber(button, Number(button.dataset.examPracticeGo));
-    renderPosition();
+    renderPosition(true);
+    revealQuestion();
   }
 
-  function focusQuestion() {
-    const heading = question.querySelector('.exam-practice-heading');
-    heading.scrollIntoView({ block: 'nearest' });
-    heading.focus({ preventScroll: true });
+  function revealQuestion(focus = false) {
+    const heading = questionItem(position)?.querySelector('h2, h3') ?? question.querySelector('.exam-practice-heading');
+    const area = heading.closest('.exam-practice-questions');
+    if (area) {
+      area.scrollTop += heading.getBoundingClientRect().top - area.getBoundingClientRect().top - 8;
+    }
+    if (focus) {
+      question.scrollIntoView({ block: 'nearest' });
+      heading.focus({ preventScroll: true });
+    }
   }
 
   function goTo(number, focus = true) {
@@ -296,18 +348,21 @@ ${html(run[field])}</textarea>
       save();
       renderPosition();
     }
-    if (focus) focusQuestion();
+    revealQuestion(focus);
   }
 
-  function updateAnswer(value) {
-    if (value) run.answers[position] = value;
-    else delete run.answers[position];
+  function updateAnswer(item, value) {
+    const number = Number(item.dataset.examQuestion);
+    position = number;
+    if (value) run.answers[number] = value;
+    else delete run.answers[number];
     save();
     updateProgress();
-    updateNumber(numbers[position - first], position);
+    updateCurrentNumber();
+    updateNumber(numbers[number - first], number);
     updateBlanks(false);
-    question.querySelector('.exam-practice-invalid')?.remove();
-    question.querySelector('.exam-practice-clear').hidden = !value;
+    item.querySelector('.exam-practice-invalid')?.remove();
+    item.querySelector('.exam-practice-clear').hidden = !value;
   }
 
   async function loadContent(focus = false) {
@@ -322,7 +377,7 @@ ${html(run[field])}</textarea>
       loading.hidden = true;
       body.hidden = false;
       refreshRun();
-      if (focus) focusQuestion();
+      if (focus) revealQuestion(true);
     } catch {
       if (lifecycle.signal.aborted) return;
       loading.innerHTML = `<p class="muted" role="status">无法加载在线试卷。</p>
@@ -332,8 +387,9 @@ ${html(run[field])}</textarea>
 
   work.addEventListener('change', event => {
     const target = event.target;
-    if (!run.submitted && target.name === 'exam-practice-answer' && target.checked) {
-      updateAnswer(target.value);
+    const item = target.closest('[data-exam-question]');
+    if (!run.submitted && item && target.type === 'radio' && target.checked) {
+      updateAnswer(item, target.value);
     }
   });
 
@@ -388,15 +444,19 @@ ${html(run[field])}</textarea>
       return;
     }
     const action = button.dataset.examPracticeAction;
-    if (action === 'previous') goTo(position - 1);
-    else if (action === 'next') goTo(position + 1);
+    if (action === 'previous') {
+      const group = questionGroup(position);
+      const previousPosition = group.first - 1;
+      if (previousPosition >= first) goTo(questionGroup(previousPosition).first);
+    } else if (action === 'next') goTo(questionGroup(position).last + 1);
     else if (action === 'retry') loadContent(true);
     else if (action === 'explanation') showExamExplanation(paper, content, examExplanationGroup(position), position, { html, icon, showDialog });
     else if (action === 'clear' && !run.submitted) {
-      const checked = question.querySelector('input:checked');
+      const item = button.closest('[data-exam-question]');
+      const checked = item.querySelector('input:checked');
       if (checked) checked.checked = false;
-      updateAnswer('');
-      question.querySelector('input').focus({ preventScroll: true });
+      updateAnswer(item, '');
+      (checked ?? item.querySelector('input')).focus({ preventScroll: true });
     } else if (action === 'submit' && !run.submitted) {
       const skipped = objectiveCount - answeredCount();
       confirm(submitLabel, skipped ? `还有 ${skipped} 道客观题未作答。` : '核对客观题答案。', '确认交卷', () => {
@@ -404,7 +464,7 @@ ${html(run[field])}</textarea>
         run.submitted = true;
         save();
         refreshRun();
-        focusQuestion();
+        revealQuestion(true);
       });
     } else if (action === 'restart' && run.submitted) {
       confirm(restartLabel, topic ? '本题型的作答将被清空。' : '本套试卷的作答和草稿将被清空。', '确认重做', () => {
@@ -415,7 +475,7 @@ ${html(run[field])}</textarea>
         save();
         listeningAudio?.reset();
         refreshRun();
-        focusQuestion();
+        revealQuestion(true);
       });
     }
   });
@@ -444,7 +504,17 @@ ${html(run[field])}</textarea>
     }
     updateProgress();
     for (const button of numbers) updateNumber(button, Number(button.dataset.examPracticeGo));
-    if (position <= examQuestionCount && updated.answers[position] !== previous.answers[position]) renderObjective();
+    for (const item of question.querySelectorAll('[data-exam-question]')) {
+      const number = Number(item.dataset.examQuestion);
+      if (updated.answers[number] !== previous.answers[number]) {
+        const focused = item.contains(document.activeElement) ? document.activeElement : null;
+        const group = questionGroup(number);
+        item.innerHTML = renderObjective(number, group.first !== group.last);
+        if (focused?.type === 'radio') {
+          item.querySelector(`input[value="${focused.value}"]`)?.focus({ preventScroll: true });
+        } else if (focused) item.querySelector('.exam-practice-heading').focus({ preventScroll: true });
+      }
+    }
     if (textarea) {
       const text = updated[textarea.dataset.examPracticeWritten];
       if (textarea.value !== text) {

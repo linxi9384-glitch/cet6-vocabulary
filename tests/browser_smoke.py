@@ -392,7 +392,7 @@ def word_lookup(context, screenshots=None):
     }""")
     page.mouse.dblclick(box["x"], box["y"])
     expect(lookup).to_have_text("查释义spacious")
-    expect(page.locator('input[name="exam-practice-answer"]:checked')).to_have_count(0)
+    expect(page.locator('.exam-practice-question input:checked')).to_have_count(0)
     lookup.tap()
     expect(page.get_by_role("dialog", name="spacious")).to_be_visible()
     expect(page.locator(".lookup-definition")).to_have_text(re.compile("宽"))
@@ -400,7 +400,7 @@ def word_lookup(context, screenshots=None):
     if screenshots:
         page.screenshot(path=screenshots / f"cet6-lookup-{page.viewport_size['width']}.png")
     page.get_by_role("button", name="关闭", exact=True).tap()
-    expect(page.locator('input[name="exam-practice-answer"]:checked')).to_have_count(0)
+    expect(page.locator('.exam-practice-question input:checked')).to_have_count(0)
     page.locator(".exam-practice-option-text").nth(1).tap()
     expect(page.get_by_role("radio").nth(1)).to_be_checked()
     expect(page.get_by_role("radio").first).not_to_be_checked()
@@ -414,6 +414,54 @@ def word_lookup(context, screenshots=None):
     page.close()
 
 
+def exam_grouped_questions(context, screenshots=None):
+    page = context.new_page()
+    page.goto(ROOT + "#exams/2023-06-1")
+    questions = page.locator(".exam-practice-questions")
+
+    def group(first, last):
+        expect(questions.get_by_role("heading")).to_have_text([f"第 {n} 题" for n in range(first, last + 1)])
+        assert questions.evaluate("(area) => area.scrollHeight > area.clientHeight")
+
+    def choose(number, letter):
+        questions.locator(f'[data-exam-question="{number}"] input[value="{letter}"]').tap()
+
+    group(1, 4)
+    choose(1, "B")
+    choose(4, "C")
+    expect(questions.locator("input:checked")).to_have_count(2)
+    page.get_by_role("button", name="下一组", exact=True).click()
+    group(5, 8)
+    page.get_by_role("button", name="段落匹配", exact=True).click()
+    group(36, 45)
+    choose(36, "C")
+    choose(45, "D")
+    expect(questions.locator("input:checked")).to_have_count(2)
+    page.get_by_role("button", name="清除第 45 题作答").tap()
+    expect(questions.locator("input:checked")).to_have_count(1)
+    page.get_by_role("button", name="仔细阅读", exact=True).click()
+    group(46, 50)
+    passage = page.locator(".exam-practice-scroll")
+    if page.viewport_size["width"] >= 768:
+        assert passage.bounding_box()["x"] < questions.bounding_box()["x"]
+    questions.focus()
+    page.keyboard.press("PageDown")
+    page.wait_for_function("document.querySelector('.exam-practice-questions').scrollTop > 0")
+    assert passage.evaluate("(area) => area.scrollTop") == 0
+    choose(50, "A")
+    page.reload()
+    group(46, 50)
+    expect(questions.locator('[data-exam-question="50"] input[value="A"]')).to_be_checked()
+    assert questions.evaluate("(area) => area.scrollTop > 0")
+    page.get_by_role("button", name="下一组", exact=True).click()
+    group(51, 55)
+    no_overflow(page)
+    if screenshots:
+        page.locator(".exam-practice-layout").scroll_into_view_if_needed()
+        page.screenshot(path=screenshots / f"cet6-question-group-{page.viewport_size['width']}.png")
+    page.close()
+
+
 def exam_practice(context, screenshots=None, check_offline=True):
     page = context.new_page()
     errors = []
@@ -421,7 +469,10 @@ def exam_practice(context, screenshots=None, check_offline=True):
     page.goto(ROOT + "#exams")
     page.wait_for_function("navigator.serviceWorker.controller !== null")
     page.get_by_role("link", name=re.compile("2023 年 6 月第 1 套")).click()
-    radios = page.get_by_role("radio")
+    def radios_at(number):
+        return page.locator(f'[data-exam-question="{number}"]').get_by_role("radio")
+
+    radios = radios_at(1)
     expect(radios).to_have_count(4)
     expect(page.get_by_text("It was warm and comfortable.", exact=True)).to_be_visible()
 
@@ -432,26 +483,25 @@ def exam_practice(context, screenshots=None, check_offline=True):
 
     radios.nth(1).tap()
     expect(radios.nth(1)).to_be_checked()
-    page.get_by_role("button", name="下一题", exact=True).click()
-    radios.nth(0).tap()
+    radios_at(2).nth(0).tap()
     page.get_by_role("button", name="选词填空", exact=True).click()
-    expect(radios).to_have_count(15)
+    expect(radios_at(26)).to_have_count(15)
     expect(page.get_by_role("button", name="第 26 空", exact=True)).to_be_visible()
-    radios.nth(13).tap()
+    radios_at(26).nth(13).tap()
     page.get_by_role("button", name="段落匹配", exact=True).click()
-    expect(radios).to_have_count(13)
-    page.get_by_role("radio", name="段落 C", exact=True).tap()
+    expect(radios_at(36)).to_have_count(13)
+    radios_at(36).nth(2).tap()
     page.get_by_role("button", name="仔细阅读", exact=True).click()
     material = page.locator(".exam-practice-material")
     expect(material).to_contain_text("Technology is never a neutral tool")
     expect(page.get_by_text("It is reshaping humanity.", exact=True)).to_be_visible()
-    radios.nth(3).tap()
+    radios_at(46).nth(3).tap()
     no_overflow(page)
     if screenshots:
         page.screenshot(path=screenshots / f"cet6-web-exam-{page.viewport_size['width']}.png")
     jump(51)
     expect(material).to_contain_text("Phonics")
-    expect(radios).to_have_count(4)
+    expect(radios_at(51)).to_have_count(4)
     page.get_by_role("button", name="写作", exact=True).click()
     writing = page.get_by_role("textbox", name="写作草稿")
     writing.fill("My written practice.")
@@ -476,13 +526,14 @@ def exam_practice(context, screenshots=None, check_offline=True):
     expect(page.get_by_text("1 答错", exact=True)).to_be_visible()
     expect(page.get_by_text("50 未作答", exact=True)).to_be_visible()
     jump(2)
-    expect(page.get_by_text("正确答案 B", exact=True)).to_be_visible()
-    expect(radios.nth(0)).to_be_disabled()
+    second = page.locator('[data-exam-question="2"]')
+    expect(second.get_by_text("正确答案 B", exact=True)).to_be_visible()
+    expect(radios_at(2).nth(0)).to_be_disabled()
     if check_offline:
         context.set_offline(True)
         assert page.reload().from_service_worker
         expect(page.get_by_text("4 答对", exact=True)).to_be_visible()
-        expect(page.get_by_text("正确答案 B", exact=True)).to_be_visible()
+        expect(second.get_by_text("正确答案 B", exact=True)).to_be_visible()
     page.get_by_role("button", name="重做本套", exact=True).click()
     page.get_by_role("button", name="确认重做", exact=True).click()
     expect(page.get_by_role("heading", name="第 1 题", exact=True)).to_be_visible()
@@ -498,12 +549,12 @@ def exam_quick_answers(context):
     expect(page.get_by_role("heading", name="第 1 题", exact=True)).to_be_visible()
     page.evaluate("""() => {
         document.querySelectorAll('.exam-practice-option-text')[1].click();
-        document.querySelector('[data-exam-practice-action="next"]').click();
+        document.querySelector('.exam-practice-number[data-exam-practice-go="2"]').click();
     }""")
     expect(page.get_by_role("heading", name="第 2 题", exact=True)).to_be_visible()
     expect(page.get_by_text("已作答 1 / 55 题", exact=True)).to_be_visible()
     page.evaluate("""() => {
-        document.querySelector('.exam-practice-option-text').click();
+        document.querySelector('[data-exam-question="2"] .exam-practice-option-text').click();
         document.querySelector('[data-nav="exams"]').click();
     }""")
     expect(page.get_by_role("heading", name="六级真题", exact=True)).to_be_visible()
@@ -512,15 +563,14 @@ def exam_quick_answers(context):
     page = context.new_page()
     page.goto(paper_route)
     expect(page.get_by_role("heading", name="第 2 题", exact=True)).to_be_visible()
-    expect(page.get_by_role("radio").first).to_be_checked()
-    page.get_by_role("button", name="上一题", exact=True).click()
-    expect(page.get_by_role("radio").nth(1)).to_be_checked()
+    expect(page.locator('[data-exam-question="2"] input').first).to_be_checked()
+    expect(page.locator('[data-exam-question="1"] input').nth(1)).to_be_checked()
     page.evaluate("""() => {
         document.querySelectorAll('.exam-practice-option-text')[2].click();
         window.dispatchEvent(new PageTransitionEvent('pagehide'));
     }""")
     page.reload()
-    expect(page.get_by_role("radio").nth(2)).to_be_checked()
+    expect(page.locator('[data-exam-question="1"] input').nth(2)).to_be_checked()
     page.close()
 
 
@@ -614,10 +664,11 @@ def exam_topics(context, screenshots=None, scan_path=None, check_offline=True):
     third = "2025 年 12 月第 3 套"
     rows.filter(has_text=third).click()
     expect(page.get_by_role("heading", name="第 36 题", exact=True)).to_be_visible()
-    expect(page.get_by_role("radio")).to_have_count(18)
-    page.get_by_role("radio", name="段落 Q", exact=True).tap()
+    first_question = page.locator('[data-exam-question="36"]')
+    expect(first_question.get_by_role("radio")).to_have_count(18)
+    first_question.get_by_role("radio", name="段落 Q", exact=True).tap()
     page.reload()
-    expect(page.get_by_role("radio", name="段落 Q", exact=True)).to_be_checked()
+    expect(first_question.get_by_role("radio", name="段落 Q", exact=True)).to_be_checked()
     page.get_by_role("button", name="核对本题型", exact=True).click()
     page.get_by_role("button", name="确认交卷", exact=True).click()
     expect(page.get_by_text("1 答对", exact=True)).to_be_visible()
@@ -677,12 +728,12 @@ def exam_listening(context):
     expect(page.get_by_role("link", name="音频来源")).to_have_attribute("href", re.compile(r"/2023-06/01/meta\.json$"))
     expect(groups.get_by_role("button")).to_have_count(7)
     page.route("https://*.jsdelivr.net/**/listen.m4a", lambda route: route.abort())
-    page.get_by_role("button", name="下一题", exact=True).click()
+    page.locator('[data-exam-question="2"] input').first.tap()
     expect(player).to_be_visible()
     second.click()
     expect(page.get_by_role("heading", name="第 5 题", exact=True)).to_be_visible()
     expect(second).to_have_attribute("aria-current", "true")
-    page.get_by_role("button", name="下一题", exact=True).click()
+    page.locator('[data-exam-question="6"] input').first.tap()
     expect(page.get_by_role("heading", name="第 6 题", exact=True)).to_be_visible()
     second.click()
     expect(page.get_by_role("heading", name="第 6 题", exact=True)).to_be_visible()
@@ -723,6 +774,7 @@ if __name__ == "__main__":
         shuffle(browser.new_context(viewport={"width": 820, "height": 1180}))
         dictation(browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True), screenshots)
         reading(browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True), screenshots)
+        exam_grouped_questions(browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True), screenshots)
         exam_practice(browser.new_context(viewport={"width": 820, "height": 1180}, has_touch=True), screenshots)
         exam_quick_answers(browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True))
         exams(browser.new_context(viewport={"width": 820, "height": 1180}, has_touch=True), pdf, screenshots)
@@ -734,6 +786,7 @@ if __name__ == "__main__":
         device_layout(browser, screenshots)
         browser.close()
         webkit = playwright.webkit.launch()
+        exam_grouped_questions(webkit.new_context(viewport={"width": 820, "height": 1180}, has_touch=True), screenshots)
         exam_quick_answers(webkit.new_context(viewport={"width": 820, "height": 1180}, has_touch=True))
         exam_topics(webkit.new_context(viewport={"width": 820, "height": 1180}, has_touch=True), screenshots, check_offline=False)
         exam_listening(webkit.new_context(viewport={"width": 820, "height": 1180}, has_touch=True))

@@ -332,6 +332,17 @@ input[type="text"], input[type="search"], select { background: var(--paper); bor
 .exam-practice-question-actions { display: flex; align-items: center; gap: 6px; flex: none; }
 .exam-explanation-button { min-height: 44px; }
 .exam-practice-heading { font-size: 19px; }
+.exam-practice-group-title { font-size: 17px; }
+.exam-practice-group-title small { margin-inline-start: 5px; color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.exam-practice-questions {
+  max-block-size: clamp(210px, 46vh, 490px);
+  max-block-size: clamp(210px, 46dvh, 490px);
+  overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
+  margin-top: 8px; padding-inline: 10px; border: 1px solid var(--line); background: var(--paper);
+}
+.exam-practice-questions .exam-practice-item { padding-block: 6px 14px; }
+.exam-practice-questions .exam-practice-item + .exam-practice-item { border-top: 1px solid var(--line); }
+.exam-practice-questions .exam-practice-heading { font-size: 16px; }
 .exam-practice-clear.square { width: 44px; min-height: 44px; }
 .exam-practice-prompt { margin: 5px 0 10px; font: 17px/1.55 Georgia, serif; }
 .exam-practice-prompt:lang(zh-CN) { font-family: inherit; }
@@ -362,6 +373,15 @@ input[type="text"], input[type="search"], select { background: var(--paper); bor
 @container (min-width: 660px) {
   .exam-practice-layout--split { grid-template-columns: minmax(0, 1.17fr) minmax(0, 1fr); gap: 20px; }
   .exam-practice-scroll { max-block-size: max(260px, 61vh); max-block-size: max(260px, 61dvh); }
+}
+@container (min-width: 520px) {
+  .exam-practice-layout--split:has(.exam-practice-questions) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px;
+  }
+  .exam-practice-layout--split:has(.exam-practice-questions) :is(.exam-practice-scroll, .exam-practice-questions) {
+    max-block-size: clamp(240px, 54vh, 600px);
+    max-block-size: clamp(240px, 54dvh, 600px);
+  }
 }
 @media (min-width: 970px) {
   .exam-work { grid-template-columns: minmax(0, 1.8fr) minmax(240px, 1fr); }

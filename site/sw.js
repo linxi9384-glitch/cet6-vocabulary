@@ -1,8 +1,8 @@
-const cacheName = 'cet6-study-v20';
+const cacheName = 'cet6-study-v21';
 const additions = ['2024-06', '2024-12', '2025-06', '2025-12'];
 const assets = [
-  './', './index.html', './style.css', './app.mjs', './study.mjs', './reading.mjs', './word-lookup.mjs', './study-timer.mjs', './bank.json',
-  './exams.mjs', './exam-view.mjs', './exam-pdf.mjs', './vendor/pdfjs/pdf.min.mjs', './vendor/pdfjs/pdf.worker.min.mjs',
+  './index.html', './style.css', './app.mjs', './study.mjs', './reading.mjs', './word-lookup.mjs', './study-timer.mjs', './bank.json',
+  './exams.mjs', './exam-view.mjs', './exam-pdf.mjs',
   './exam-practice.mjs', './exam-topics.mjs', './exam-explanation.mjs', './exam-additions.mjs',
   './exam-sync.mjs', './account-config.mjs',
   './exam-audio.mjs', './exam-audio-data.mjs',
@@ -17,10 +17,16 @@ const assetUrls = new Set(assets.map(asset => new URL(asset, self.registration.s
 let refreshing;
 
 function refreshShell() {
-  refreshing ??= caches.open(cacheName).then(cache => {
-    const signal = AbortSignal.timeout(24000);
+  refreshing ??= caches.open(cacheName).then(async cache => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 24000);
+    const { signal } = controller;
     const requests = [...assetUrls].map(url => new Request(url, { cache: 'reload', signal }));
-    return cache.addAll(requests);
+    try {
+      await cache.addAll(requests);
+    } finally {
+      clearTimeout(timeout);
+    }
   }).finally(() => { refreshing = null; });
   return refreshing;
 }
@@ -36,7 +42,7 @@ async function fetchReading(request) {
   }
 }
 
-async function fetchExplanation(request) {
+async function fetchOnDemand(request) {
   const cache = await caches.open(cacheName);
   const cached = await cache.match(request);
   if (cached) return cached;
@@ -70,7 +76,7 @@ self.addEventListener('fetch', event => {
     event.respondWith(caches.open(cacheName).then(cache => cache.match(request)).then(response => response ?? fetch(request)));
   } else if (/^readings\/(?:index|\d{4}-\d{2}-\d{2})\.json$/.test(request.url.slice(self.registration.scope.length))) {
     event.respondWith(fetchReading(request));
-  } else if (/^(?:exam-explanations\/\d{4}-\d{2}\/\d+\.webp|dictionary\/[a-z]\.json)$/.test(request.url.slice(self.registration.scope.length))) {
-    event.respondWith(fetchExplanation(request));
+  } else if (/^(?:exam-explanations\/\d{4}-\d{2}\/\d+\.webp|dictionary\/[a-z]\.json|vendor\/pdfjs\/pdf(?:\.worker)?\.min\.mjs)$/.test(request.url.slice(self.registration.scope.length))) {
+    event.respondWith(fetchOnDemand(request));
   }
 });

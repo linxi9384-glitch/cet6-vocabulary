@@ -1018,13 +1018,18 @@ async function forceRefresh(button) {
         }, { signal: lifetime.signal });
       });
       const refreshed = (async () => {
-        await registration.update();
+        await registration.update().catch(() => {});
         if (lifetime.signal.aborted || workers.controller !== worker) return;
         channel = new MessageChannel();
-        await new Promise((resolve, reject) => {
-          channel.port1.onmessage = ({ data }) => data?.ok ? resolve() : reject(new Error('Refresh failed'));
-          worker.postMessage({ type: 'refresh-site' }, [channel.port2]);
-        });
+        try {
+          await new Promise((resolve, reject) => {
+            channel.port1.onmessage = ({ data }) => data?.ok ? resolve() : reject(new Error('Refresh failed'));
+            worker.postMessage({ type: 'refresh-site' }, [channel.port2]);
+          });
+        } catch (error) {
+          if (!registration.installing && !registration.waiting) throw error;
+          await updated;
+        }
       })();
       const deadline = new Promise((_, reject) => {
         timeout = setTimeout(() => reject(new Error('Refresh timed out')), 30000);
@@ -1036,7 +1041,7 @@ async function forceRefresh(button) {
     }
     location.reload();
   } catch {
-    toast('刷新失败，请检查网络后重试。');
+    toast('网页更新未完成。请稍后重试，或关闭后重新打开。');
     button.disabled = false;
     button.removeAttribute('aria-busy');
   } finally {
